@@ -269,7 +269,8 @@ For automated production deployments, background daemons can be run independentl
 | `hecate-runner slack-bot` | Interactive Slack Socket Mode bot for staging, approvals, and alert triage |
 | `hecate-agent monitor` | Interactive terminal UI monitoring agent tasks and execution events |
 
-<img width="100%" alt="Hecate terminal monitor showing pipeline progress and an action stream" src="https://github.com/user-attachments/assets/956d3819-e1e1-4a78-bc4b-c893b07177b6" />
+<img width="1705" height="1040" alt="image" src="https://github.com/user-attachments/assets/126a5ea2-1fc9-4b76-b86a-4709f1d30801" />
+
 
 For Linux systemd deployment, inspect [the service templates in Hecate-Runner](https://github.com/Hecate-Org/Hecate-Runner/tree/main/systemd). Templates contain host-specific users, paths, log files and optional Ollama dependencies; adapt them before installation. The installer manages system daemon/maintenance units; Slack and the optional prepared agent use separate user units. Local `.env` flags do not control Public's GitHub Actions, which use repository secrets and workflow inputs.
 
