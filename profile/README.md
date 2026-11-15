@@ -1,10 +1,10 @@
-# Hecate
+# Hecate Hunt
 
 Agentic threat hunting and detection engineering: run existing hunts against your
 telemetry, or turn threat intelligence into proposed hunt and detection content.
 
-Hecate pairs a Python reasoning engine with an autonomous execution coordinator and
-a versioned content workspace. Models propose hypotheses and findings; query guardrails,
+Hecate Hunt pairs a Python reasoning engine with an autonomous execution coordinator and
+a versioned threat hunting workspace. Models propose hypotheses and findings; query guardrails,
 evidence checks, and human analyst review govern their execution.
 
 [⚡ 5-Minute Quickstart](#-5-minute-developer-quickstart) ·
@@ -82,7 +82,7 @@ Here are the most common commands you will use daily:
 
 ## Architecture and Workspace Model
 
-Core is the engine, and Runner is the coordinator. The enterprise-specific component should be a private workspace. Hecate-Public is the shared catalog and starter workspace.
+Core is the engine, Runner is the coordinator, and Hecate-Public (Hecate Hunt) is the threat hunting workspace and detection catalog.
 
 ```text
 ┌────────────────────────────────────────────────────────────────────────┐
@@ -92,16 +92,16 @@ Core is the engine, and Runner is the coordinator. The enterprise-specific compo
                     │                                  │
                     ▼                                  ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│                           Selected Workspace                           │
+│                        Hecate Hunt Workspace                           │
 │                     (HECATE_WORKSPACE environment)                     │
 │                                                                        │
-│   Shared Content (Hecate-Public or Enterprise Git Repo):               │
+│   Hunting Catalog & Content:                                           │
 │     ├── hunts/           # Structured Markdown hunt definitions        │
 │     ├── queries/         # Target SIEM queries (Splunk, Elastic, etc.) │
 │     ├── research/        # CTI dossiers and threat tradecraft briefs   │
 │     └── knowledge/       # Hunting methodology & environment profiles  │
 │                                                                        │
-│   Private & Runtime State (Local disk / Secret store / .gitignore):    │
+│   Operational & Runtime State (Local disk / Secret store / .gitignore):│
 │     ├── .env             # API keys, SIEM tokens, and execution flags  │
 │     ├── investigations/  # Analyst triage findings & lead evidence     │
 │     ├── logs/            # Audit trails & execution watermarks         │
@@ -115,8 +115,7 @@ Core is the engine, and Runner is the coordinator. The enterprise-specific compo
 |---|---|
 | [Hecate-Core](https://github.com/Hecate-Org/Hecate-Core) | Agents, reasoning, Sigma/query tooling, CLI, monitor, and general reference data |
 | [Hecate-Runner](https://github.com/Hecate-Org/Hecate-Runner) | Scheduling, CTI intake, orchestration, approvals, integrations, publishing, and service code |
-| [Hecate-Public](https://github.com/Hecate-Org/Hecate-Public) | Shareable hunts, research, detection rules, queries, and starter knowledge |
-| Your private enterprise workspace | Your environment profile, local hunting guidance, configuration, investigations, findings, and runtime results |
+| [Hecate Hunt](https://github.com/Hecate-Org/Hecate-Public) | Shareable hunts, research dossiers, Sigma rules, multi-platform queries, and hunting knowledge |
 | [.github](https://github.com/Hecate-Org/.github) | Organization profile and documentation; optional to clone and not an application dependency |
 
 ### Credentials and Configuration
@@ -134,37 +133,34 @@ Environmental knowledge comes from the selected workspace:
 - `knowledge/hunting-knowledge.md`: hunting methodology and organization-specific guidance.
 - **Workspace configuration**: enabled integrations, execution policies, and destinations.
 
-Results also belong in that workspace. Hunt documents, research, queries, and investigations are content; logs, evidence, databases, and `.hecate/` hold operational state and execution records. Private findings should remain private even when the original hunt came from Public.
+Results also belong in that workspace. Hunt documents, research, queries, and investigations are content; logs, evidence, databases, and `.hecate/` hold operational state and execution records.
 
 ### Workspace Layout
 
-A production or enterprise deployment looks like this:
+A complete deployment layout looks like this:
 
 ```text
 hecate/
 ├── Hecate-Core/          # Application engine
 ├── Hecate-Runner/        # Application coordinator
-├── Hecate-Public/        # Shared content catalog
-└── Hecate-Enterprise/    # Your private workspace
+└── Hecate-Public/        # Threat hunting workspace & detection catalog (Hecate Hunt)
     ├── .env             # Ignored credentials/configuration
-    ├── knowledge/
-    ├── hunts/
-    ├── queries/
-    ├── research/
-    ├── investigations/
-    ├── logs/
-    └── .hecate/
+    ├── knowledge/       # Telemetry contracts & hunting guidance
+    ├── hunts/           # Structured Markdown hunt definitions
+    ├── queries/         # Target SIEM/EDR queries across 6 backends
+    ├── research/        # CTI dossiers and threat tradecraft briefs
+    ├── investigations/  # Analyst triage findings & lead evidence
+    ├── logs/            # Audit trails & execution watermarks
+    └── .hecate/         # Local SQLite cache & cursor bookmarks
 ```
 
 Both applications select the active workspace through:
 
 ```bash
-export HECATE_WORKSPACE=/path/to/hecate/Hecate-Enterprise
+export HECATE_WORKSPACE=/path/to/hecate/Hecate-Public
 ```
 
-Public content can seed that private workspace; the applications don't automatically merge both directories.
-
-**Core contains the readers; the selected workspace supplies the content.** For local developer exploration or evaluating starter hunts, your checkout can use `Hecate-Public` as its initial workspace (where `HECATE_WORKSPACE` points to `Hecate-Public`), supplying the starter credentials file, knowledge, and default output locations. For enterprise adoption, those deployment-specific responsibilities, private telemetry profiles, and hunt findings should move into a private workspace.
+**Core contains the readers; the selected workspace supplies the content.** Point `HECATE_WORKSPACE` to your workspace directory (such as `Hecate-Public`), supplying the credentials file, knowledge, and default output locations for hunts, research, and queries.
 
 ---
 
@@ -311,7 +307,7 @@ When reporting a setup problem, include the command, Python version, repository 
 - [Core Installation Guide](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/INSTALL.md)
 - [Core CLI Reference](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/CLI_REFERENCE.md)
 - [Runner Onboarding & Operating Guide](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/HOW_TO.md)
-- [Public Workspace & Hunt Catalog](https://github.com/Hecate-Org/Hecate-Public)
+- [Hecate Hunt Catalog & Workspace](https://github.com/Hecate-Org/Hecate-Public)
 - [Hunting Methodology Knowledge Base](https://github.com/Hecate-Org/Hecate-Public/blob/main/knowledge/hunting-knowledge.md)
 - [Environment Specification Template](https://github.com/Hecate-Org/Hecate-Public/blob/main/knowledge/environment.md)
 
