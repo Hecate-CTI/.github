@@ -1,317 +1,180 @@
 # Hecate Hunt
 
-Agentic threat hunting and detection engineering: run existing hunts against your
-telemetry, or turn threat intelligence into proposed hunt and detection content.
+Run existing hunts against your telemetry or turn threat intelligence into proposed
+hunt and detection content. Core supplies the engine, Runner coordinates workflows,
+and Public supplies a shared catalog. Models propose content; evidence checks,
+query guardrails and analyst review govern its use.
 
-Hecate Hunt pairs a Python reasoning engine with an autonomous execution coordinator and
-a versioned threat hunting workspace. Models propose hypotheses and findings; query guardrails,
-evidence checks, and human analyst review govern their execution.
-
-[⚡ 5-Minute Quickstart](#-5-minute-developer-quickstart) ·
-[Developer Cheat Sheet](#-developer-cheat-sheet) ·
-[Architecture & Workspace Model](#architecture-and-workspace-model) ·
-[Choose Your Path](#-choose-your-path) ·
-[Services & Daemons](#optional-services--daemons) ·
+[Quickstart](#-5-minute-developer-quickstart) ·
+[Commands](#-developer-cheat-sheet) ·
+[Workspace model](#architecture-and-workspace-model) ·
+[Workflows](#-choose-your-path) ·
+[Services](#optional-services--daemons) ·
 [Troubleshooting](#-first-run-troubleshooting--diagnostics)
-
----
 
 ## ⚡ 5-Minute Developer Quickstart
 
-Install the source packages and try the offline demo; first-time dependency downloads may take longer than five minutes. **Zero API keys, model subscriptions, or live SIEM credentials are required to start.**
-
-### 1. One-Line Setup
-
-Run the following in your terminal (Linux/macOS Bash or Windows WSL with Python 3.11+ and [uv](https://docs.astral.sh/uv/)):
+Use Python 3.11.5+, Git, uv and Bash on Linux/macOS or WSL. First-time downloads
+may take longer than five minutes. The demo and catalog browsing need no API keys,
+model subscription or live SIEM credentials.
 
 ```bash
-# 1. Create a workspace directory and clone the repositories
-mkdir hecate-dev && cd hecate-dev
+mkdir hecate-dev
+cd hecate-dev
 git clone https://github.com/Hecate-Org/Hecate-Core.git
 git clone https://github.com/Hecate-Org/Hecate-Runner.git
 git clone https://github.com/Hecate-Org/Hecate-Public.git
-
-# 2. Set up a shared virtual environment and install both packages in editable mode
 uv venv .venv
 source .venv/bin/activate
 uv pip install -e './Hecate-Core[all,dev]' -e './Hecate-Runner[dev]'
-
-# 3. Create an environment helper script for easy terminal reuse
-cat << 'EOF' > env.sh
-HECATE_DEV_ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-source "$HECATE_DEV_ROOT/.venv/bin/activate"
-export HECATE_WORKSPACE="$HECATE_DEV_ROOT/Hecate-Public"
-export HECATE_BIN="$HECATE_DEV_ROOT/.venv/bin/hecate-agent"
-EOF
-source env.sh
+export HECATE_WORKSPACE="$PWD/Hecate-Public"
+export HECATE_BIN="$PWD/.venv/bin/hecate-agent"
 cd Hecate-Public
-
-# 4. Verify your installation by running the offline fixture demo!
 hecate-runner demo
 hecate-agent hunt list
 ```
 
-> [!TIP]
-> **What just happened?** The `demo` command created an ephemeral fixture workspace and ran an end-to-end generation cycle using fixture intelligence and a mock Core client. `hunt list` reads the catalog of open hunts from `Hecate-Public`.
-
-Whenever you open a new shell, simply run:
-```bash
-cd /path/to/hecate-dev && source env.sh && cd Hecate-Public
-```
-
----
+The demo uses a temporary fixture workspace and mock clients. It adds no hunt to
+Public and does not establish live detection coverage. In a new shell, reactivate
+the same venv and export the same absolute paths. [Runner onboarding](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/ONBOARDING.md)
+includes a reusable shell helper and alternative setup details.
 
 ## 📋 Developer Cheat Sheet
 
-Here are the most common commands you will use daily:
+Replace example hunt and sweep IDs with those from your workspace.
 
-| Workflow | Command | What it does |
-|---|---|---|
-| **Health Check** | `hecate-runner doctor` | Verifies Python environment, ATT&CK cache, and configured providers |
-| **Catalog Navigation** | `hecate-agent hunt list` | Lists all hunts (active and planning) in the workspace |
-| **View Hunt Details** | `hecate-agent context --hunt H-0033 --format json` | Shows hypotheses, detection criteria, and target SIEM queries |
-| **Export Hunt Detection Content** | `hecate-agent hunt promote --hunt H-0033 --output sigma` | Exports hunt logic; native Sigma conversion uses Core's `transpile_sigma_rule` API |
-| **Stage a Hunt Sweep** | `hecate-runner sweep stage --hunt-id H-0033 --days 1` | Prepares a hunt query to execute against your SIEM |
-| **Inspect Staged Sweeps** | `hecate-runner sweep pending` | Lists queued sweeps awaiting analyst approval |
-| **Approve & Execute Sweep**| `hecate-runner sweep approve <SWEEP-ID>` | Runs the query through count-first safety gates |
-| **Update ATT&CK Matrix**| `hecate-agent attack update` | Refreshes the local MITRE ATT&CK STIX reference cache |
-| **Live Terminal Monitor**| `hecate-agent monitor` | Opens a real-time TUI dashboard tracking agent operations |
-| **Run All Unit Tests** | `(cd ../Hecate-Core && python -m pytest tests/) && (cd ../Hecate-Runner && python -m pytest tests/)` | Runs complete test suites across both repositories |
+| Task | Command |
+| --- | --- |
+| Check configured dependencies | `hecate-runner doctor` |
+| Browse hunts | `hecate-agent hunt list` |
+| Read a hunt | `hecate-agent context --hunt H-0033 --format json` |
+| Export detection content | `hecate-agent hunt promote --hunt H-0033 --output sigma` |
+| Stage a bounded sweep | `hecate-runner sweep stage --hunt-id H-0033 --days 1` |
+| Review queued sweeps | `hecate-runner sweep pending` |
+| Approve and execute | `hecate-runner sweep approve <SWEEP-ID>` |
+| Refresh ATT&CK data | `hecate-agent attack update` |
+| Open the monitor | `hecate-agent monitor` |
 
----
+Native Sigma conversion uses Core's `transpile_sigma_rule` API. Exporting content
+or passing syntax validation does not deploy or execute a detection.
 
 ## Architecture and Workspace Model
 
-Core is the engine, Runner is the coordinator, and Hecate-Public (Hecate Hunt) is the threat hunting workspace and detection catalog.
+| Component | Responsibility |
+| --- | --- |
+| [Core](https://github.com/Hecate-Org/Hecate-Core) | Agents, research, Sigma/query tooling, CLI and monitor |
+| [Runner](https://github.com/Hecate-Org/Hecate-Runner) | Intake, scheduling, approvals, integrations, publishing and services |
+| [Public](https://github.com/Hecate-Org/Hecate-Public) | Shareable hunts, queries, research and starter knowledge |
+| Private enterprise workspace | Verified environment profile, credentials, findings and execution state |
+| [.github](https://github.com/Hecate-Org/.github) | Organization documentation; optional to clone |
 
-```text
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Developer / Operator CLI                        │
-│          hecate-agent (Core Engine)       hecate-runner (Coordinator)  │
-└───────────────────┬──────────────────────────────────┬─────────────────┘
-                    │                                  │
-                    ▼                                  ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│                        Hecate Hunt Workspace                           │
-│                     (HECATE_WORKSPACE environment)                     │
-│                                                                        │
-│   Hunting Catalog & Content:                                           │
-│     ├── hunts/           # Structured Markdown hunt definitions        │
-│     ├── queries/         # Target SIEM queries (Splunk, Elastic, etc.) │
-│     ├── research/        # CTI dossiers and threat tradecraft briefs   │
-│     └── knowledge/       # Hunting methodology & environment profiles  │
-│                                                                        │
-│   Operational & Runtime State (Local disk / Secret store / .gitignore):│
-│     ├── .env             # API keys, SIEM tokens, and execution flags  │
-│     ├── investigations/  # Analyst triage findings & lead evidence     │
-│     ├── logs/            # Audit trails & execution watermarks         │
-│     └── .hecate/         # Local SQLite cache & cursor bookmarks       │
-└────────────────────────────────────────────────────────────────────────┘
-```
+`HECATE_WORKSPACE` selects content and output locations, independently of where
+Core and Runner are installed. Both use its `knowledge/environment.md` and
+`knowledge/hunting-knowledge.md`. Complete the starter profile with verified
+sources, fields, coverage and retention before live use.
 
-### Component Breakdown
-
-| Component | What belongs there |
-|---|---|
-| [Hecate-Core](https://github.com/Hecate-Org/Hecate-Core) | Agents, reasoning, Sigma/query tooling, CLI, monitor, and general reference data |
-| [Hecate-Runner](https://github.com/Hecate-Org/Hecate-Runner) | Scheduling, CTI intake, orchestration, approvals, integrations, publishing, and service code |
-| [Hecate Hunt](https://github.com/Hecate-Org/Hecate-Public) | Shareable hunts, research dossiers, Sigma rules, multi-platform queries, and hunting knowledge |
-| [.github](https://github.com/Hecate-Org/.github) | Organization profile and documentation; optional to clone and not an application dependency |
-
-### Credentials and Configuration
-
-You provide the credentials. Core and Runner consume them.
-- Their `.env.example` files document the settings each feature needs.
-- Actual keys should come from an ignored workspace `.env`, service environment, or secret store.
-- You **do not** need separate copies of the same keys for each code repository; both Core and Runner read from the active workspace `.env`.
-
-### Environmental Knowledge and Operational Results
-
-Environmental knowledge comes from the selected workspace:
-
-- `knowledge/environment.md`: your telemetry sources, field mappings, asset coverage, retention, and ingestion limitations.
-- `knowledge/hunting-knowledge.md`: hunting methodology and organization-specific guidance.
-- **Workspace configuration**: enabled integrations, execution policies, and destinations.
-
-Results also belong in that workspace. Hunt documents, research, queries, and investigations are content; logs, evidence, databases, and `.hecate/` hold operational state and execution records.
-
-### Workspace Layout
-
-A complete deployment layout looks like this:
-
-```text
-hecate/
-├── Hecate-Core/          # Application engine
-├── Hecate-Runner/        # Application coordinator
-└── Hecate-Public/        # Threat hunting workspace & detection catalog (Hecate Hunt)
-    ├── .env             # Ignored credentials/configuration
-    ├── knowledge/       # Telemetry contracts & hunting guidance
-    ├── hunts/           # Structured Markdown hunt definitions
-    ├── queries/         # Target SIEM/EDR queries across 6 backends
-    ├── research/        # CTI dossiers and threat tradecraft briefs
-    ├── investigations/  # Analyst triage findings & lead evidence
-    ├── logs/            # Audit trails & execution watermarks
-    └── .hecate/         # Local SQLite cache & cursor bookmarks
-```
-
-Both applications select the active workspace through:
-
-```bash
-export HECATE_WORKSPACE=/path/to/hecate/Hecate-Public
-```
-
-**Core contains the readers; the selected workspace supplies the content.** Point `HECATE_WORKSPACE` to your workspace directory (such as `Hecate-Public`), supplying the credentials file, knowledge, and default output locations for hunts, research, and queries.
-
----
+Credentials come from your process environment, ignored workspace `.env`, or
+secret store. Both applications can use the same workspace configuration;
+existing environment values win and a cwd `.env` is a developer override.
+Keep logs, `.hecate/`, private telemetry and findings out of public commits.
+Seed a private enterprise workspace with reviewed catalog content; applications
+do not automatically merge it with Public.
 
 ## 🎯 Choose Your Path
 
-Select the workflow that matches your objective:
-
 ### Path A: Code Contributor (Hacking on Core or Runner)
 
-If you are developing features, adding Sigma backends, or improving agent reasoning:
+With the shared venv active, run `python -m pytest tests/ -q` and `ruff check .`
+from each source repository. Default tests isolate operator configuration and
+block unmocked network calls; external checks require explicit `-m network`
+selection and test configuration. Model quality runs remain separate from regular CI.
 
-1. Both packages are installed in editable mode (`-e`), so new processes use source changes. Restart long-running services and reopen monitors after updates.
-2. Run tests anytime from their respective directories:
-   ```bash
-   cd ../Hecate-Core && python -m pytest
-   cd ../Hecate-Runner && python -m pytest
-   ```
-3. Run linting and code formatting checks:
-   ```bash
-   ruff check .
-   ```
+Editable source changes apply to new processes. Restart long-running applications
+and reopen monitors after reviewed updates; installed service runtimes have a
+separate update procedure.
 
 ### Path B: Threat Hunter (Running Sweeps Against Your SIEM)
 
-If you want to execute existing hunts against your security data:
+In your private workspace, copy `.env.example` only if `.env` does not exist.
+Keep `HECATE_RUNNER_QUERY_PROVIDER=mock` for practice. For live queries, select
+`splunk`, `sentinel`, `elastic` or `crowdstrike` and configure its endpoint and token.
+Keep `HECATE_AUTO_HUNT_APPROVAL_REQUIRED=true`.
 
-1. **Configure your query provider in `.env`**:
-   ```bash
-   cp -n .env.example .env
-   ```
-   Set `HECATE_RUNNER_QUERY_PROVIDER` to `splunk`, `sentinel`, `elastic`, or `crowdstrike`, and provide the corresponding endpoint and token:
-   ```dotenv
-   HECATE_RUNNER_QUERY_PROVIDER=splunk
-   SPLUNK_HOST=https://splunk.example:8089
-   SPLUNK_TOKEN=your-auth-token
-   ```
-   *(Keep `mock` while practicing without live queries.)*
+```bash
+hecate-agent context --hunt H-0033 --format json
+hecate-agent hunt update H-0033 --status active
+hecate-runner sweep stage --hunt-id H-0033 --days 1
+hecate-runner sweep pending
+hecate-runner sweep approve "<SWEEP-ID>"
+```
 
-2. **Review and stage a hunt sweep**:
-   ```bash
-   # Inspect a catalog hunt
-   hecate-agent context --hunt H-0033 --format json
-   
-   # Mark it active and stage a sweep for the past 24 hours
-   hecate-agent hunt update H-0033 --status active
-   hecate-runner sweep stage --hunt-id H-0033 --days 1
-   ```
-
-3. **Approve and execute**:
-   ```bash
-   hecate-runner sweep pending
-   hecate-runner sweep approve <SWEEP-ID>
-   ```
-   > [!NOTE]
-   > Execution uses a safety-first count gate: if the query matches too many records, it pauses for confirmation before returning raw event telemetry.
-
-4. **Continuous Scheduled Sweeps**:
-   To schedule existing active hunts, set `HECATE_AUTO_HUNT_EXECUTION_ENABLED=true` and keep `HECATE_AUTO_HUNT_APPROVAL_REQUIRED=true` for analyst approvals. This path does not require new-hunt generation. Then run:
-   ```bash
-   hecate-runner sweep daemon
-   ```
-   Optional finding triage, pivots and tuning may use models; native query execution is separate from CTI generation.
+Approval executes through the count-first gate and configured fetch limits.
+Continuous scheduling uses `HECATE_AUTO_HUNT_EXECUTION_ENABLED=true` and
+`hecate-runner sweep daemon`. It does not require CTI polling or new hunts;
+optional analysis, pivots and tuning may use models.
 
 ### Path C: Detection Engineer (CTI-to-Hunt Generation)
 
-If you want Hecate's agents to analyze threat intelligence, formulate hypotheses, and generate Sigma rules:
+Configure `HECATE_LLM_PROVIDER`, `HECATE_LLM_MODEL`, the endpoint and any provider
+credentials. Search and feed integrations have separate settings. Then:
 
-1. **Configure your LLM provider in `.env`**:
-   Connect a local Ollama instance (no cost/cloud required):
-   ```dotenv
-   HECATE_LLM_PROVIDER=ollama
-   HECATE_LLM_MODEL=replace-with-your-installed-model-tag
-   HECATE_LLM_BASE_URL=http://localhost:11434
-   ```
-   Or connect an OpenAI / LiteLLM-compatible API:
-   ```dotenv
-   HECATE_LLM_PROVIDER=openai
-   HECATE_LLM_MODEL=replace-with-your-model-id
-   HECATE_LLM_BASE_URL=https://api.openai.com/v1
-   OPENAI_API_KEY=replace-with-your-api-key
-   ```
-2. **Download MITRE ATT&CK reference data**:
-   ```bash
-   hecate-agent attack update
-   ```
-3. **Queue threat intelligence and run a cycle** (with `HECATE_RUNNER_CTI_PROVIDER=file`):
-   ```bash
-   mkdir -p cti_queue
-   printf '%s\n' "Source-backed report text goes here" > cti_queue/advisory.txt
-   hecate-runner run
-   ```
-   Draft hunts and generated Sigma rules will appear in `hunts/` and `queries/` for analyst review.
-   To run continuous intake, use `hecate-runner daemon`.
+```bash
+hecate-agent attack update
+hecate-runner draft --file /path/to/source-backed-intelligence.txt --dry-run
+hecate-runner draft --file /path/to/source-backed-intelligence.txt
+```
 
----
+Review planning hunts in `hunts/` and candidate rules in `queries/`. For queued
+or continuous intake, follow [Runner operating recipes](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/HOW_TO.md).
+Generation, publication, query deployment and live execution are separate opt-ins.
 
 ## Optional Services & Daemons
 
-For automated production deployments, background daemons can be run independently in separate terminals with the same environment active:
+| Command | Purpose |
+| --- | --- |
+| `hecate-runner sweep daemon` | Schedule active-hunt sweeps |
+| `hecate-runner daemon` | Process configured CTI intake and generate planning hunts |
+| `hecate-runner maintenance` | Retry publication and run configured drift/notification work |
+| `hecate-runner slack-bot` | Slack approvals, staging and triage |
+| `hecate-agent monitor` | Inspect workspace activity in a terminal |
 
-| Daemon Command | Purpose |
-|---|---|
-| `hecate-runner sweep daemon` | Continuously evaluates scheduled active hunt sweeps against your SIEM |
-| `hecate-runner daemon` | Autonomous 24/7 CTI polling, research, and planning-hunt generation |
-| `hecate-runner maintenance` | Runs publication retries, configured SIEM drift audits and queued reminders |
-| `hecate-runner slack-bot` | Interactive Slack Socket Mode bot for staging, approvals, and alert triage |
-| `hecate-agent monitor` | Interactive terminal UI monitoring agent tasks and execution events |
+<img width="1705" height="1040" alt="Hecate terminal monitor" src="https://github.com/user-attachments/assets/126a5ea2-1fc9-4b76-b86a-4709f1d30801" />
 
-<img width="1705" height="1040" alt="image" src="https://github.com/user-attachments/assets/126a5ea2-1fc9-4b76-b86a-4709f1d30801" />
-
-
-For Linux systemd deployment, inspect [the service templates in Hecate-Runner](https://github.com/Hecate-Org/Hecate-Runner/tree/main/systemd). Templates contain host-specific users, paths, log files and optional Ollama dependencies; adapt them before installation. The installer manages system daemon/maintenance units; Slack and the optional prepared agent use separate user units. Local `.env` flags do not control Public's GitHub Actions, which use repository secrets and workflow inputs.
+For Linux deployment, use [Runner services](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/SERVICES.md)
+and [service isolation](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/SERVICE_ISOLATION.md)
+for account, path, credential and recovery requirements. Local `.env` flags do
+not control Public's GitHub Actions, which use repository secrets and workflow inputs.
 
 Synthetic replay executes no Atomic commands. Live unattended BAS is limited to
-reviewed pinned Linux procedures; smoke checks, local Sigma matches, native query
+reviewed pinned Linux procedures. Smoke checks, local rule matches, native query
 matches and fired-alert proof remain separate outcomes. `bas-check` executes lab
-procedures, so use read-only isolation/catalog checks for readiness. See
-[BAS automation](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/BAS_AUTOMATION.md).
-
-Unit test suites run offline with isolated operator environments. External checks
-require explicit `-m network` selection and test configuration.
-
----
+procedures; see [BAS boundaries](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/BAS_AUTOMATION.md)
+for read-only readiness checks and execution limits.
 
 ## 🩺 First-Run Troubleshooting & Diagnostics
 
-Run `hecate-runner doctor` first to diagnose common configuration issues. If you run into a problem, check this guide:
+Run `hecate-runner doctor` to inspect configuration. It is not a live execution test.
 
-| Problem | Root Cause | Actionable Fix |
-|---|---|---|
-| `hecate-agent: command not found` | Virtual environment is not activated in the current shell | Run `source env.sh` or `source .venv/bin/activate` |
-| `ModuleNotFoundError` or missing dialects | Packages installed into separate environments or extras missing | Run `uv pip install -e './Hecate-Core[all,dev]' -e './Hecate-Runner[dev]'` |
-| Empty hunt list (`hunt list` returns 0) | `HECATE_WORKSPACE` is unset or pointing to `Hecate-Core` | Run `export HECATE_WORKSPACE="$(pwd)"` from within `Hecate-Public` |
-| `doctor` reports missing ATT&CK data | STIX 2.1 data cache has not been downloaded | Run `hecate-agent attack update` |
-| `No model can be selected` | Missing LLM configuration in `.env` | Ensure `HECATE_LLM_PROVIDER` and corresponding model/keys are set in `.env` |
-| `Sweep staging fails: no active hunts` | Hunt is still in `planning` status | Run `hecate-agent hunt update H-XXXX --status active` |
-| Unexpected drift alerts in maintenance | Automatic drift interval running unexpectedly | Set `HECATE_RUNNER_SIEM_DRIFT_AUDIT_INTERVAL_SEC=0` in `.env` to disable audits |
+| Symptom | Action |
+| --- | --- |
+| Command or module missing | Activate the shared venv and verify both packages are installed there |
+| Empty hunt list | Export the intended absolute `HECATE_WORKSPACE` |
+| Missing ATT&CK cache | Run `hecate-agent attack update` |
+| No model selected | Check provider, model, endpoint and required credentials |
+| No active hunt to stage | Review the hunt, then use `hunt update H-XXXX --status active` |
+| Unwanted maintenance drift audits | Set `HECATE_RUNNER_SIEM_DRIFT_AUDIT_INTERVAL_SEC=0` |
 
-When reporting a setup problem, include the command, Python version, repository commit IDs, and error text with secrets and private telemetry removed.
-
----
+Include the command, Python version, repository commits and error text in reports;
+remove credentials and private telemetry.
 
 ## 📚 Further Reading & References
 
-- [Core Installation Guide](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/INSTALL.md)
-- [Core CLI Reference](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/CLI_REFERENCE.md)
-- [Runner Onboarding & Operating Guide](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/HOW_TO.md)
-- [Hecate Hunt Catalog & Workspace](https://github.com/Hecate-Org/Hecate-Public)
-- [Hunting Methodology Knowledge Base](https://github.com/Hecate-Org/Hecate-Public/blob/main/knowledge/hunting-knowledge.md)
-- [Environment Specification Template](https://github.com/Hecate-Org/Hecate-Public/blob/main/knowledge/environment.md)
+- [Core installation](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/INSTALL.md)
+- [Core CLI reference](https://github.com/Hecate-Org/Hecate-Core/blob/main/docs/CLI_REFERENCE.md)
+- [Runner onboarding](https://github.com/Hecate-Org/Hecate-Runner/blob/main/docs/ONBOARDING.md)
+- [Hunt catalog](https://github.com/Hecate-Org/Hecate-Public)
+- [Hunting guidance](https://github.com/Hecate-Org/Hecate-Public/blob/main/knowledge/hunting-knowledge.md)
 
-Original Hecate code and documentation use the MIT license. Imported intelligence,
-quotations and catalog content retain their applicable terms; see each repository's
-`LICENSE` and `LICENSES.md` before redistribution.
+Original code and documentation use the MIT license. Imported intelligence,
+quotations and catalog content retain their applicable terms; review each
+repository's `LICENSE` and `LICENSES.md` before redistribution.
